@@ -104,6 +104,7 @@ class TracerWrapper(object):
     enable_content_tracing: bool = True
     endpoint: str = None
     app_name: str = None
+    default_application_id: Optional[str] = None
     headers: Dict[str, str] = {}
     __tracer_provider: TracerProvider = None
     __disabled: bool = False
@@ -422,7 +423,7 @@ class TracerWrapper(object):
             span.set_attribute(OBSERVE_AGENT_TRACE_ID, agent_trace_id)
 
         application_id = get_value("application_id")
-        if application_id is not None:
+        if application_id is not None and "application_id" not in span.attributes:
             span.set_attribute("application_id", application_id)
 
         if is_llm_span(span) and span.name not in _PRE_CALL_LLM_SPAN_NAMES:
@@ -665,11 +666,14 @@ class TracerWrapper(object):
         enable_content_tracing: bool,
         endpoint: str,
         headers: Dict[str, str],
+        *,
+        application_id: Optional[str] = None,
     ) -> None:
         TracerWrapper.resource_attributes = resource_attributes
         TracerWrapper.enable_content_tracing = enable_content_tracing
         TracerWrapper.endpoint = endpoint
         TracerWrapper.headers = headers
+        TracerWrapper.default_application_id = application_id
 
     @classmethod
     def verify_initialized(cls) -> bool:
@@ -777,7 +781,9 @@ def session_start(apply_transform: bool = False):
     """
     application_id = get_value("application_id")
     if application_id is None:
-        application_id = TracerWrapper.app_name or "observe"
+        application_id = (
+            TracerWrapper.default_application_id or TracerWrapper.app_name or "observe"
+        )
     if not isinstance(application_id, str) or not application_id:
         raise ValueError("application_id must be a non-empty string")
     session_id = (TracerWrapper.app_name or "observe") + "_" + str(uuid.uuid4())
@@ -789,9 +795,10 @@ def session_start(apply_transform: bool = False):
     kv_store.set(f"session.{session_id}.started_at", str(started_at))
 
     tracer = TracerWrapper().get_tracer()
-    with tracer.start_as_current_span("session.start") as span:
+    with tracer.start_as_current_span(
+        "session.start", attributes={"application_id": application_id}
+    ) as span:
         span.set_attribute("application.id", TracerWrapper.app_name or "observe")
-        span.set_attribute("application_id", application_id)
         span.set_attribute("session.id", session_id)
         span.set_attribute("session.started_at", started_at)
         record_session_started(session_id, application_id=application_id)

@@ -72,7 +72,12 @@ class Observe:
         instruments: Optional[Set[Instruments]] = None,
         block_instruments: Optional[Set[Instruments]] = None,
         image_uploader=None,
+        application_id: Optional[str] = None,
     ) -> Optional[Client]:
+        if application_id is not None and (
+            not isinstance(application_id, str) or not application_id
+        ):
+            raise ValueError("application_id must be a non-empty string")
         set_realtime_observability_enabled(realtime_observability_enabled)
         if not enabled:
             TracerWrapper.set_disabled(True)
@@ -162,7 +167,11 @@ class Observe:
         # Tracer init
         resource_attributes.update({SERVICE_NAME: app_name})
         TracerWrapper.set_static_params(
-            resource_attributes, enable_content_tracing, api_endpoint, headers
+            resource_attributes,
+            enable_content_tracing,
+            api_endpoint,
+            headers,
+            application_id=application_id,
         )
         Observe.__tracer_wrapper = TracerWrapper(
             disable_batch=disable_batch,

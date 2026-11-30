@@ -394,9 +394,15 @@ def main():
         print(result)
 ```
 
+Set `Observe.init(app_name="my-service", application_id="my-app")` to use the
+same application ID across decorators and sessions. `app_name` still sets the
+OpenTelemetry service name. An explicit decorator `application_id` overrides
+the default for that call and its nested instrumentation.
+
 The `topology.session.started` and `topology.session.completed` runtime events
-carry `application_id`, captured at session start from the tracing context or,
-if unset, the configured application name (default: `observe`). Completion
+carry `application_id`, captured at session start from the tracing context,
+then from the init default, then from the configured application name
+(falling back to `observe`). Completion
 reuses that stored ID, including during idle expiry and shutdown. The
 `session.start` span carries `application_id` alongside its existing
 `application.id` attribute. A decorator application ID set after session start
