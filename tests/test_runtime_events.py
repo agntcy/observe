@@ -15,7 +15,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.semconv_ai import SpanAttributes
 
 from ioa_observe.sdk.client import kv_store
-from ioa_observe.sdk.decorators import agent, graph, tool, workflow
+from ioa_observe.sdk.decorators import agent, graph, task, tool, workflow
 from ioa_observe.sdk.instrumentations.a2a import (
     _emit_a2a_receive_topology_event,
     _emit_a2a_send_topology_event,
@@ -963,13 +963,32 @@ def test_agent_interprets_llm_attributes_added_after_span_start(runtime_events):
     )
 
 
-@pytest.mark.parametrize("decorator", [agent, graph, tool, workflow])
-def test_runtime_events_include_decorator_application_id(runtime_events, decorator):
+@pytest.mark.parametrize("decorator", [agent, graph, task, tool, workflow])
+@pytest.mark.parametrize("init_default", [None, "app-123"])
+def test_runtime_events_include_decorator_application_id(
+    runtime_events, decorator, init_default, monkeypatch, exporter
+):
+    if init_default is not None:
+        monkeypatch.setattr(
+            TracerWrapper,
+            "default_application_id",
+            TracerWrapper.default_application_id,
+        )
+        Observe.init(
+            app_name="test",
+            application_id=init_default,
+            exporter=exporter,
+            telemetry_enabled=False,
+        )
+
     @tool(name="application_tool")
     def application_tool():
         return "done"
 
-    @decorator(name="application_parent", application_id="app-123")
+    @decorator(
+        name="application_parent",
+        application_id=None if init_default is not None else "app-123",
+    )
     def application_parent():
         application_tool()
         with trace.get_tracer(__name__).start_as_current_span(
@@ -984,14 +1003,14 @@ def test_runtime_events_include_decorator_application_id(runtime_events, decorat
     with session_start():
         application_parent()
 
+    session_event_names = {
+        RuntimeEventName.TOPOLOGY_SESSION_STARTED.value,
+        RuntimeEventName.TOPOLOGY_SESSION_COMPLETED.value,
+    }
     events = [
         event
         for event in runtime_events
-        if event["event.name"]
-        not in {
-            RuntimeEventName.TOPOLOGY_SESSION_STARTED.value,
-            RuntimeEventName.TOPOLOGY_SESSION_COMPLETED.value,
-        }
+        if event["event.name"] not in session_event_names
     ]
     assert {
         RuntimeEventName.TOOL_STARTED.value,
@@ -1001,6 +1020,45 @@ def test_runtime_events_include_decorator_application_id(runtime_events, decorat
     }.issubset({event["event.name"] for event in events})
     for event in events:
         assert event[RuntimeEventAttribute.APPLICATION_ID.value] == "app-123"
+
+    if init_default is not None:
+        session_events = [
+            event
+            for event in runtime_events
+            if event["event.name"] in session_event_names
+        ]
+        assert len(session_events) == 2
+        assert all(event["application_id"] == init_default for event in session_events)
+
+
+def test_decorator_application_id_override_is_scoped(monkeypatch, exporter):
+    monkeypatch.setattr(TracerWrapper, "default_application_id", "default-app")
+
+    @tool(name="child")
+    def child():
+        return trace.get_current_span().attributes["application_id"]
+
+    @graph(name="overridden_graph", application_id="override-app", method_name="run")
+    class OverriddenGraph:
+        def run(self):
+            return trace.get_current_span().name, child()
+
+    @task(name="parent")
+    def parent():
+        return child(), OverriddenGraph().run(), child()
+
+    assert parent() == (
+        "default-app",
+        ("override-app.graph", "override-app"),
+        "default-app",
+    )
+    assert context_api.get_value("application_id") is None
+
+
+@pytest.mark.parametrize("application_id", ["", 123])
+def test_observe_init_rejects_invalid_application_id(application_id):
+    with pytest.raises(ValueError, match="application_id must be a non-empty string"):
+        Observe.init(application_id=application_id)
 
 
 def test_runtime_events_link_descendants_to_exact_enclosing_agent(runtime_events):

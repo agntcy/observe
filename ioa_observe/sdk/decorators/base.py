@@ -65,7 +65,6 @@ from ioa_observe.sdk.tracing.tracing import (
     set_entity_path,
     get_chained_entity_path,
     set_agent_id_event,
-    set_application_id,
 )
 from ioa_observe.sdk.tracing.topology import (
     record_node_completed,
@@ -327,6 +326,10 @@ def _setup_span(
     entity_input: Optional[str] = None,
 ):
     """Sets up the OpenTelemetry span and context"""
+    default_application_id = TracerWrapper.default_application_id
+    application_id_ctx = (
+        application_id or get_value("application_id") or default_application_id
+    )
     if tlp_span_kind in [
         ObserveSpanKindValues.WORKFLOW,
         ObserveSpanKindValues.AGENT,
@@ -337,7 +340,9 @@ def _setup_span(
         #     session_id = entity_name + "_" + str(uuid.uuid4())
         #     set_session_id(session_id)
     if tlp_span_kind == "graph":
-        span_name = f"{application_id or entity_name}.{tlp_span_kind}"
+        # Preserve graph names for callers that have not opted into a default.
+        graph_id = application_id_ctx if default_application_id else application_id
+        span_name = f"{graph_id or entity_name}.{tlp_span_kind}"
 
     else:
         span_name = f"{entity_name}.{tlp_span_kind.value}"
@@ -345,9 +350,6 @@ def _setup_span(
     # Get session_id early (before creating span) for linking
     session_id_value = get_value("session.id")
     session_id: Optional[str] = str(session_id_value) if session_id_value else None
-
-    if application_id:
-        set_application_id(application_id)
 
     # Get link to previous agent (for agent spans only)
     links = []
@@ -384,13 +386,20 @@ def _setup_span(
 
     with get_tracer() as tracer:
         # Create span with links to previous agent
-        span = tracer.start_span(span_name, links=links if links else None)
+        span = tracer.start_span(
+            span_name,
+            links=links if links else None,
+            attributes={"application_id": application_id_ctx}
+            if application_id_ctx
+            else None,
+        )
         ctx = trace.set_span_in_context(span)
+        if application_id_ctx is not None:
+            ctx = set_value("application_id", application_id_ctx, context=ctx)
 
         # Preserve existing context values before attaching new context
         current_traceparent = get_value("current_traceparent")
         agent_id = get_value("agent_id")
-        application_id_ctx = get_value("application_id")
         association_properties = get_value("association_properties")
         managed_prompt = get_value("managed_prompt")
         prompt_key = get_value("prompt_key")
@@ -409,8 +418,6 @@ def _setup_span(
             attach(set_value("current_traceparent", current_traceparent))
         if agent_id is not None:
             attach(set_value("agent_id", agent_id))
-        if application_id_ctx is not None:
-            attach(set_value("application_id", application_id_ctx))
         if association_properties is not None:
             attach(set_value("association_properties", association_properties))
         if managed_prompt is not None:
@@ -609,10 +616,7 @@ def _setup_span(
 
         if tlp_span_kind == ObserveSpanKindValues.AGENT:
             span.set_attribute("agent_chain_start_time", time.time())
-        if application_id:
-            span.set_attribute(
-                "application_id", application_id
-            )  # set application id attribute
+
     return span, ctx, ctx_token
 
 
