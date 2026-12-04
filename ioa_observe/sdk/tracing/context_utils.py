@@ -82,8 +82,10 @@ def _get_agent_linking_info(session_id):
         last_agent_trace_id = get_value(OBSERVE_AGENT_TRACE_ID) or kv_store.get(
             f"session.{session_id}.last_agent_trace_id"
         )
-        last_agent_name = get_value("agent_id") or kv_store.get(
-            f"session.{session_id}.last_agent_name"
+        last_agent_name = (
+            get_value("ioa_observe.agent_name")
+            or get_value("agent_id")
+            or kv_store.get(f"session.{session_id}.last_agent_name")
         )
         agent_sequence = kv_store.get(f"session.{session_id}.agent_sequence")
 

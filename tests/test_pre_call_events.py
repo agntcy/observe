@@ -319,7 +319,12 @@ def test_a2a_receive_links_the_target_agent_to_the_sender(
 @pytest.mark.parametrize("valid_source", [False, True])
 @pytest.mark.parametrize("async_entry", [False, True])
 def test_a2a_card_names_only_the_receiving_entry_agent(
-    realtime_events, monkeypatch, display_name, valid_source, async_entry
+    realtime_events,
+    monkeypatch,
+    display_name,
+    valid_source,
+    async_entry,
+    exporter,
 ):
     pytest.importorskip("a2a")
     from a2a.server.request_handlers import DefaultRequestHandler
@@ -384,6 +389,7 @@ def test_a2a_card_names_only_the_receiving_entry_agent(
         instrumentor._uninstrument()
 
     entry_name = display_name or "schedule_agent"
+    expected_agent_id = "schedule_agent"
     starts = [
         e["agent.name"]
         for e in realtime_events
@@ -408,6 +414,27 @@ def test_a2a_card_names_only_the_receiving_entry_agent(
         "calendar_agent",
         "schedule_agent",
     ]
+    for event_name in ("topology.node.started", "topology.node.completed"):
+        ids = [
+            e["agent.id"]
+            for e in realtime_events
+            if e["event.name"] == event_name
+            and e["agent.name"] in {entry_name, "schedule_agent"}
+        ]
+        assert ids == [expected_agent_id, expected_agent_id]
+    tracing.TracerWrapper().flush()
+    spans = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.attributes.get("gen_ai.agent.name") in {entry_name, "schedule_agent"}
+    ]
+    assert [span.attributes["gen_ai.agent.name"] for span in spans] == [
+        entry_name,
+        "schedule_agent",
+    ]
+    for span in spans:
+        assert span.attributes["agent_id"] == expected_agent_id
+        assert span.attributes["gen_ai.agent.id"] == expected_agent_id
     edges = [e for e in realtime_events if e["event.name"] == "topology.edge.updated"]
     assert any(e["target.agent"] == entry_name for e in edges)
     if valid_source and display_name:

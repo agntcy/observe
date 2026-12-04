@@ -57,6 +57,7 @@ class RuntimeEventAttribute(str, Enum):
     APPLICATION_ID = "application_id"
     SNAPSHOT_VERSION = "snapshot.version"
     AGENT_NAME = "agent.name"
+    AGENT_ID = "agent.id"
     AGENT_INPUT = "agent.input"
     AGENT_OUTPUT = "agent.output"
     TOOL_NAME = "tool.name"
