@@ -160,14 +160,20 @@ ORDER BY Timestamp ASC;
 Source events must have been emitted and ingested for this lookup to return rows.
 
 Inside A2A `AgentExecutor.execute`, the first decorated agent uses the receiving
-card's name for its telemetry, even if its decorator declares a different name.
-For example, a card named `Schedule Agent - east` produces entry-agent node and
-handoff events with that exact name, without changing application code. Handler
-work outside execution, tools, nested agents, and subsequent agent invocations
-keep their declared names. The override is request-local and expires when the
-executor returns, raises, or is cancelled. Decorated preparation work inside the
-executor counts as the first agent; if no receiving name is available, the
-declared name is used.
+card's name as its telemetry display name, not as its ID. The SDK uses the
+existing decorator name (or the default name derived from the callable) as
+the ID. For example, `@agent(name="schedule_agent")` reports `schedule_agent`
+as the ID without requiring any new configuration.
+Spans report the ID as `agent_id` and `gen_ai.agent.id`; topology node events
+report it as `agent.id` alongside the `agent.name` display label. For example,
+a card named `Schedule Agent - east` still labels entry-agent nodes and
+handoffs with that exact name.
+
+Handler work outside execution, tools, nested agents, and subsequent agent
+invocations keep their declared names. The display-name override is request-local
+and expires when the executor returns, raises, or is cancelled. Decorated
+preparation work inside the executor counts as the first agent; if no receiving
+name is available, the declared name is used.
 
 Naming does not require source-agent IDs and does not introduce event rewriting
 or materializer aliases. With valid propagated source-agent context, the matching
