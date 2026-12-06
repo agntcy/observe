@@ -94,9 +94,8 @@ def _emit_to_otel_logs(event: dict[str, Any], span_context: SpanContext) -> None
         record = LogRecord(
             timestamp=observed_timestamp,
             observed_timestamp=observed_timestamp,
-            trace_id=span_context.trace_id,
-            span_id=span_context.span_id,
-            trace_flags=span_context.trace_flags,
+            # opentelemetry-api 1.46 no longer takes trace_id/span_id/trace_flags.
+            context=trace.set_span_in_context(trace.NonRecordingSpan(span_context)),
             severity_text="INFO",
             severity_number=SeverityNumber.INFO,
             body=event.get("event.name", "runtime.event"),

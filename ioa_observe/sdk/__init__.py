@@ -10,7 +10,7 @@ from colorama import Fore
 from opentelemetry.sdk.trace import SpanProcessor
 from opentelemetry.sdk.trace.export import SpanExporter
 from opentelemetry.sdk.metrics.export import MetricExporter
-from opentelemetry.sdk._logs.export import LogExporter
+from opentelemetry.sdk._logs.export import LogRecordExporter
 from opentelemetry.sdk.resources import SERVICE_NAME
 from opentelemetry.propagators.textmap import TextMapPropagator
 from opentelemetry.util.re import parse_env_headers
@@ -61,7 +61,7 @@ class Observe:
         exporter: Optional[SpanExporter] = None,
         metrics_exporter: MetricExporter = None,
         metrics_headers: Dict[str, str] = None,
-        logging_exporter: LogExporter = None,
+        logging_exporter: LogRecordExporter = None,
         logging_headers: Dict[str, str] = None,
         processor: Optional[SpanProcessor] = None,
         propagator: TextMapPropagator = None,

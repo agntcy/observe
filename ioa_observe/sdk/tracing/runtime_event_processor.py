@@ -24,7 +24,14 @@ from opentelemetry.sdk._logs.export import (
 )
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor
-from opentelemetry.trace import Span, SpanKind
+from opentelemetry.trace import (
+    NonRecordingSpan,
+    Span,
+    SpanContext,
+    SpanKind,
+    TraceFlags,
+    set_span_in_context,
+)
 
 from ioa_observe.sdk.tracing.capability_capture import build_capability_attributes
 from ioa_observe.sdk.tracing.runtime_events import (
@@ -201,9 +208,7 @@ class OtelLogRuntimeEventEmitter:
             LogRecord(
                 timestamp=int(event.event_time.timestamp() * 1_000_000_000),
                 observed_timestamp=time.time_ns(),
-                trace_id=event.trace_id,
-                span_id=event.span_id,
-                trace_flags=event.trace_flags,
+                context=_event_context(event),
                 severity_text="INFO",
                 severity_number=SeverityNumber.INFO,
                 body=event_name,
@@ -366,6 +371,27 @@ class RuntimeEventSpanProcessor(SpanProcessor):
                     self._versions[session_id] = event.snapshot_version
         except Exception:
             _logger.exception("Failed to map span lifecycle to a runtime event")
+
+
+def _event_context(event: RuntimeEvent) -> Context | None:
+    """The event's source span as a context for its log record.
+
+    opentelemetry-api 1.46 no longer takes trace_id, span_id and trace_flags in
+    LogRecord(); a context carries them on every supported version. An event
+    without a trace id gets the current context's ids, as before.
+    """
+    if event.trace_id is None:
+        return None
+    return set_span_in_context(
+        NonRecordingSpan(
+            SpanContext(
+                trace_id=event.trace_id,
+                span_id=event.span_id or 0,
+                is_remote=False,
+                trace_flags=TraceFlags(event.trace_flags or 0),
+            )
+        )
+    )
 
 
 def _parse_tool_definitions(value: Any) -> Any:
