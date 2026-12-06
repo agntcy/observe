@@ -15,23 +15,33 @@ from opentelemetry.exporter.otlp.proto.http._log_exporter import (
 )
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk._logs.export import (
-    LogExporter,
+    LogRecordExporter,
     BatchLogRecordProcessor,
     SimpleLogRecordProcessor,
 )
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+from opentelemetry.sdk._logs import LoggerProvider
 
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
+
+try:
+    from opentelemetry.sdk._logs import LoggingHandler
+
+    _HANDLER_KWARGS: dict = {}
+except ImportError:  # opentelemetry-sdk >= 1.46 removed it
+    from opentelemetry.instrumentation.logging.handler import LoggingHandler
+
+    # The SDK handler recorded where each line was logged; keep doing that.
+    _HANDLER_KWARGS = {"log_code_attributes": True}
 
 
 class LoggerWrapper(object):
     resource_attributes: dict = {}
     endpoint: str = None
     headers: Dict[str, str] = {}
-    __logging_exporter: LogExporter = None
+    __logging_exporter: LogRecordExporter = None
     __logging_provider: LoggerProvider = None
 
-    def __new__(cls, exporter: LogExporter = None) -> "LoggerWrapper":
+    def __new__(cls, exporter: LogRecordExporter = None) -> "LoggerWrapper":
         if not hasattr(cls, "instance"):
             obj = cls.instance = super(LoggerWrapper, cls).__new__(cls)
             if not LoggerWrapper.endpoint:
@@ -62,7 +72,7 @@ class LoggerWrapper(object):
         LoggerWrapper.headers = headers
 
 
-def init_logging_exporter(endpoint: str, headers: Dict[str, str]) -> LogExporter:
+def init_logging_exporter(endpoint: str, headers: Dict[str, str]) -> LogRecordExporter:
     if "http" in endpoint.lower() or "https" in endpoint.lower():
         return HTTPExporter(
             endpoint=f"{endpoint}/v1/logs",
@@ -74,7 +84,7 @@ def init_logging_exporter(endpoint: str, headers: Dict[str, str]) -> LogExporter
 
 
 def init_logging_provider(
-    exporter: LogExporter,
+    exporter: LogRecordExporter,
     resource_attributes: dict = None,
     install_logging_handler: bool = True,
     use_simple_processor: bool = False,
@@ -101,7 +111,7 @@ def init_logging_provider(
 
     if install_logging_handler:
         logging_handler = LoggingHandler(
-            level=logging.NOTSET, logger_provider=logger_provider
+            level=logging.NOTSET, logger_provider=logger_provider, **_HANDLER_KWARGS
         )
         logging.basicConfig(level=logging.INFO, handlers=[logging_handler])
 
