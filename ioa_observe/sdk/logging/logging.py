@@ -47,7 +47,16 @@ class LoggerWrapper(object):
             obj.__logging_provider = init_logging_provider(
                 obj.__logging_exporter, LoggerWrapper.resource_attributes
             )
-            LoggingInstrumentor().instrument(set_logging_format=True)
+            # init_logging_provider() puts a LoggingHandler on the root logger
+            # unless the app configured logging first. From
+            # opentelemetry-instrumentation-logging 0.61b0 the instrumentor adds
+            # one of its own as well, which would export every line twice.
+            instrument_kwargs = {}
+            if any(isinstance(h, LoggingHandler) for h in logging.getLogger().handlers):
+                instrument_kwargs["enable_log_auto_instrumentation"] = False
+            LoggingInstrumentor().instrument(
+                set_logging_format=True, **instrument_kwargs
+            )
 
         return cls.instance
 
