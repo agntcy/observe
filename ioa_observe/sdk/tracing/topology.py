@@ -153,6 +153,7 @@ def record_node_started(
     agent_input: str | None = None,
     *,
     parent_event_id: str | None = None,
+    agent_id: str | None = None,
 ) -> None:
     now_ms = _now_ms()
     with _lock:
@@ -184,12 +185,15 @@ def record_node_started(
             snapshot_version=graph.version,
             **{
                 RuntimeEventAttribute.AGENT_NAME.value: agent_name,
+                RuntimeEventAttribute.AGENT_ID.value: agent_id,
                 RuntimeEventAttribute.AGENT_INPUT.value: agent_input,
                 RuntimeEventAttribute.EVENT_PARENT_ID.value: parent_event_id,
             },
         )
         if parent_event_id:
             event["parent_event_id"] = parent_event_id
+        if agent_id is not None:
+            event["agent_id"] = agent_id
 
     _publish(event, runtime_attributes)
 
@@ -200,6 +204,7 @@ def record_node_completed(
     agent_output: str | None = None,
     *,
     agent_input: str | None = None,
+    agent_id: str | None = None,
 ) -> None:
     now_ms = _now_ms()
     with _lock:
@@ -234,10 +239,14 @@ def record_node_completed(
             snapshot_version=graph.version,
             **{
                 RuntimeEventAttribute.AGENT_NAME.value: agent_name,
+                RuntimeEventAttribute.AGENT_ID.value: agent_id,
                 RuntimeEventAttribute.AGENT_INPUT.value: agent_input,
                 RuntimeEventAttribute.AGENT_OUTPUT.value: agent_output,
             },
         )
+
+        if agent_id is not None:
+            event["agent_id"] = agent_id
 
     _publish(event, runtime_attributes)
 

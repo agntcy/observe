@@ -64,7 +64,6 @@ from ioa_observe.sdk.tracing.tracing import (
     TracerWrapper,
     set_entity_path,
     get_chained_entity_path,
-    set_agent_id_event,
 )
 from ioa_observe.sdk.tracing.topology import (
     record_node_completed,
@@ -324,6 +323,8 @@ def _setup_span(
     description: Optional[str] = None,
     application_id: Optional[str] = None,
     entity_input: Optional[str] = None,
+    *,
+    agent_id: Optional[str] = None,
 ):
     """Sets up the OpenTelemetry span and context"""
     default_application_id = TracerWrapper.default_application_id
@@ -396,10 +397,15 @@ def _setup_span(
         ctx = trace.set_span_in_context(span)
         if application_id_ctx is not None:
             ctx = set_value("application_id", application_id_ctx, context=ctx)
+        if agent_id is not None:
+            span.set_attribute("agent_id", agent_id)
+            span.set_attribute("gen_ai.agent.id", agent_id)
+            span.set_attribute("gen_ai.agent.name", entity_name)
+            ctx = set_value("agent_id", agent_id, context=ctx)
+            ctx = set_value("ioa_observe.agent_name", entity_name, context=ctx)
 
         # Preserve existing context values before attaching new context
         current_traceparent = get_value("current_traceparent")
-        agent_id = get_value("agent_id")
         association_properties = get_value("association_properties")
         managed_prompt = get_value("managed_prompt")
         prompt_key = get_value("prompt_key")
@@ -416,8 +422,6 @@ def _setup_span(
             attach(set_value("session.id", session_id))
         if current_traceparent is not None:
             attach(set_value("current_traceparent", current_traceparent))
-        if agent_id is not None:
-            attach(set_value("agent_id", agent_id))
         if association_properties is not None:
             attach(set_value("association_properties", association_properties))
         if managed_prompt is not None:
@@ -461,7 +465,7 @@ def _setup_span(
             with trace.get_tracer(__name__).start_span(
                 "agent_start_event", context=trace.set_span_in_context(span)
             ) as start_span:
-                start_span.set_attribute("agent_id", entity_name)
+                start_span.set_attribute("agent_id", agent_id or entity_name)
                 start_span.add_event(
                     "agent_start_event",
                     {
@@ -494,6 +498,7 @@ def _setup_span(
                     session_id,
                     entity_name,
                     agent_input=entity_input,
+                    agent_id=agent_id,
                     parent_event_id=(
                         received_handoff.get("event_id") if received_handoff else None
                     ),
@@ -705,10 +710,14 @@ def _handle_span_output(span, tlp_span_kind, res, cls=None):
                     ) as end_span:
                         end_span.add_event(
                             "agent_end_event",
-                            {"agent_name": agent_id, "type": "agent"},
+                            {
+                                "agent_name": span.attributes.get(
+                                    "gen_ai.agent.name", agent_id
+                                ),
+                                "type": "agent",
+                            },
                         )
                     # end_span.end()  # end the span immediately
-                    set_agent_id_event("")  # reset the agent id event
                 # Add agent interpretation scoring
         if (
             tlp_span_kind == ObserveSpanKindValues.AGENT
@@ -795,6 +804,7 @@ def _cleanup_span(span, ctx_token):
                 agent_name,
                 agent_output=span.attributes.get(OBSERVE_ENTITY_OUTPUT),
                 agent_input=span.attributes.get(OBSERVE_ENTITY_INPUT),
+                agent_id=span.attributes.get("agent_id"),
             )
 
     # Mark tool as no longer in-flight for tool-level fork detection
@@ -855,6 +865,9 @@ def entity_method(
         fn = _unwrap_structured_tool(fn)
         is_async = _is_async_method(fn)
         declared_name = name or _get_original_function_name(fn)
+        stable_agent_id = (
+            declared_name if tlp_span_kind == ObserveSpanKindValues.AGENT else None
+        )
         if is_async:
             if _is_async_generator(fn):
 
@@ -878,6 +891,7 @@ def entity_method(
                         description,
                         application_id,
                         entity_input=_entity_input,
+                        agent_id=stable_agent_id,
                     )
                     _handle_span_input(span, _entity_input, cls=JSONEncoder)
 
@@ -907,6 +921,7 @@ def entity_method(
                         description,
                         application_id,
                         entity_input=_entity_input,
+                        agent_id=stable_agent_id,
                     )
 
                     # Handle case where span setup failed
@@ -1011,6 +1026,7 @@ def entity_method(
                     description,
                     application_id,
                     entity_input=_entity_input,
+                    agent_id=stable_agent_id,
                 )
 
                 # Handle case where span setup failed
@@ -1196,8 +1212,6 @@ def entity_class(
 def _handle_agent_span(span, entity_name, description, tlp_span_kind):
     if tlp_span_kind == ObserveSpanKindValues.AGENT:
         try:
-            span.set_attribute("agent_id", entity_name)  # set the agent id attribute
-            set_agent_id_event(entity_name)
             span.add_event(
                 "agent_start_event",
                 {
