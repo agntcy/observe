@@ -5,6 +5,7 @@ import logging
 import sys
 
 import pytest
+from opentelemetry.instrumentation import logging as instrumentation_logging
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
 
@@ -14,11 +15,27 @@ from ioa_observe.sdk.logging.logging import LoggerWrapper
 observe_logging = sys.modules[LoggerWrapper.__module__]
 
 
+class ProxyLoggerProvider:
+    """The unset global provider, which init_logging_provider() knows by name."""
+
+
 @pytest.fixture
 def logger_wrapper(monkeypatch):
     """A fresh LoggerWrapper class, put back as it was after the test."""
-    # Leave the process-wide logger provider alone for the other tests.
-    monkeypatch.setattr(observe_logging, "set_logger_provider", lambda provider: None)
+    # Leave the process-wide logger provider alone for the other tests, but let
+    # this module and the instrumentor see the one LoggerWrapper sets.
+    provider = {}
+    monkeypatch.setattr(
+        observe_logging, "set_logger_provider", lambda p: provider.__setitem__("p", p)
+    )
+    monkeypatch.setattr(
+        observe_logging,
+        "get_logger_provider",
+        lambda: provider.get("p", ProxyLoggerProvider()),
+    )
+    monkeypatch.setattr(
+        instrumentation_logging, "get_logger_provider", lambda: provider["p"]
+    )
     params = (
         LoggerWrapper.resource_attributes,
         LoggerWrapper.endpoint,
@@ -77,3 +94,22 @@ def test_app_that_configured_logging_first_still_gets_a_handler(
     logger_wrapper(exporter=InMemoryLogRecordExporter())
 
     assert len(otel_handlers(root)) == 1
+
+
+def test_export_survives_reconfiguring_logging(logger_wrapper, monkeypatch):
+    # Apps and frameworks often call basicConfig(force=True) after setup.
+    pytest.importorskip("opentelemetry.instrumentation.logging.handler")
+    root = empty_root_logger(monkeypatch)
+    exporter = InMemoryLogRecordExporter()
+    wrapper = logger_wrapper(exporter=exporter)
+
+    logging.basicConfig(force=True)
+    logging.getLogger("agent.run").warning("after reconfiguration")
+    wrapper._LoggerWrapper__logging_provider.force_flush()
+
+    assert len(otel_handlers(root)) == 1
+    assert [
+        data.log_record
+        for data in exporter.get_finished_logs()
+        if "after reconfiguration" in str(data.log_record.body)
+    ] != []
