@@ -47,7 +47,28 @@ class LoggerWrapper(object):
             obj.__logging_provider = init_logging_provider(
                 obj.__logging_exporter, LoggerWrapper.resource_attributes
             )
-            LoggingInstrumentor().instrument(set_logging_format=True)
+            LoggingInstrumentor().instrument(
+                set_logging_format=True, log_code_attributes=True
+            )
+            # init_logging_provider() puts a LoggingHandler on the root logger
+            # unless the app configured logging first. From
+            # opentelemetry-instrumentation-logging 0.61b0 the instrumentor adds
+            # one of its own as well, which would export every line twice. When
+            # both send to our provider, keep the instrumentor's: it is put back
+            # after a later logging.basicConfig(force=True) or dictConfig, and
+            # ours is not.
+            otel_handler = getattr(LoggingInstrumentor, "_logging_handler", None)
+            if (
+                otel_handler is not None
+                and get_logger_provider() is obj.__logging_provider
+            ):
+                root = logging.getLogger()
+                for handler in list(root.handlers):
+                    if (
+                        isinstance(handler, LoggingHandler)
+                        and handler is not otel_handler
+                    ):
+                        root.removeHandler(handler)
 
         return cls.instance
 
